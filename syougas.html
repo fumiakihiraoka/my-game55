@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>しょうが君：錯視迷宮（スリムUI）</title>
+    <style>
+        body { margin: 0; background: #000; overflow: hidden; font-family: sans-serif; touch-action: none; }
+        canvas { display: block; background: #000; margin: auto; }
+        .ui { position: absolute; top: 5px; left: 50%; transform: translateX(-50%); color: rgba(255,255,255,0.6); font-size: 11px; pointer-events: none; text-align: center; z-index: 10; width: 80%; }
+        .controls { position: absolute; bottom: 0; left: 0; width: 100%; height: 100%; pointer-events: none; z-index: 5; }
+        .stick-area { position: absolute; left: 3%; bottom: 8%; width: 80px; height: 80px; background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.2); border-radius: 50%; pointer-events: auto; }
+        .btn-area { position: absolute; right: 3%; bottom: 8%; pointer-events: auto; display: flex; gap: 10px; }
+        .btn { width: 55px; height: 55px; background: rgba(255,255,255,0.05); border-radius: 50%; border: 1px solid rgba(255,255,255,0.3); color: rgba(255,255,255,0.5); display: flex; justify-content: center; align-items: center; font-size: 14px; -webkit-user-select: none; }
+    </style>
+</head>
+<body>
+    <div class="ui" id="ui-text">ROOM 1: エイムズ（サイズ変化）</div>
+    <canvas id="gameCanvas"></canvas>
+    <div class="controls">
+        <div id="stick" class="stick-area"></div>
+        <div class="btn-area">
+            <div id="btn-atk" class="btn">ATK</div>
+            <div id="btn-jmp" class="btn">JMP</div>
+        </div>
+    </div>
+
+<script>
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+const V_WIDTH = 800; const V_HEIGHT = 450;
+let scale = 1;
+
+function resize() {
+    const sw = window.innerWidth; const sh = window.innerHeight;
+    const sr = sw / sh; const gr = V_WIDTH / V_HEIGHT;
+    if (sr > gr) { canvas.height = sh; canvas.width = sh * gr; }
+    else { canvas.width = sw; canvas.height = sw / gr; }
+    scale = canvas.width / V_WIDTH;
+}
+window.addEventListener('resize', resize); resize();
+
+let room = 0; let roomFrame = 0;
+const player = { x: 80, y: 320, vx: 0, vy: 0, speed: 6, jumpPower: -15, grounded: false, scale: 1, facing: 1, attacking: false, attackAnim: 0, anim: 0, history: [] };
+const input = { left: false, right: false, up: false, down: false };
+
+const stick = document.getElementById('stick');
+const handleTouch = (e) => {
+    const t = e.touches[0]; const r = stick.getBoundingClientRect();
+    const cx = r.left + r.width/2; const cy = r.top + r.height/2;
+    input.left = t.clientX < cx - 10; input.right = t.clientX > cx + 10;
+    input.up = t.clientY < cy - 10; input.down = t.clientY > cy + 10;
+};
+stick.addEventListener('touchstart', handleTouch); stick.addEventListener('touchmove', handleTouch);
+stick.addEventListener('touchend', () => { input.left = input.right = input.up = input.down = false; });
+document.getElementById('btn-jmp').addEventListener('touchstart', (e) => { if(player.grounded){player.vy=player.jumpPower; player.grounded=false;} });
+document.getElementById('btn-atk').addEventListener('touchstart', (e) => { if(!player.attacking){player.attacking=true; player.attackAnim=0;} });
+
+const roomTitles = [
+    "1: エイムズ（サイズ変化）", "2: クント（距離の歪み）", "3: 螺旋（流動移動）", 
+    "4: 閃光（残像）", "5: ポッゲンドルフ（線のズレ）", "6: ヘルマン（消える点）",
+    "7: シェパード（面積の罠）", "8: チェッカー（色の錯覚）", "9: ジャストロー（壊せる壺）", "10: デルブーフ（囲みの魔）"
+];
+
+function drawGinger(p, isS = false) {
+    if(!isS) p.anim += 0.15;
+    ctx.save(); ctx.translate(p.x, p.y); ctx.scale(p.scale * p.facing, p.scale);
+    if(isS) ctx.globalAlpha = 0.2;
+    ctx.fillStyle = '#e4d5b7';
+    ctx.beginPath(); ctx.arc(-10, 25 + Math.abs(Math.sin(p.anim))*5, 9, 0, 7); ctx.arc(10, 25 + Math.abs(Math.cos(p.anim))*5, 9, 0, 7); ctx.fill();
+    ctx.beginPath(); ctx.arc(-22, Math.sin(p.anim)*8, 8, 0, 7); ctx.arc(22, -Math.sin(p.anim)*8, 8, 0, 7); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(0, 0, 22, 30, 0, 0, 7); ctx.fill();
+    ctx.fillStyle = '#5d4037'; ctx.beginPath(); ctx.arc(-8, -5, 3, 0, 7); ctx.fill(); ctx.beginPath(); ctx.arc(8, -5, 3, 0, 7); ctx.fill();
+    ctx.fillStyle = '#A0522D'; ctx.fillRect(-25, -30, 50, 6); ctx.fillRect(-15, -45, 30, 18);
+    if (p.attacking && !isS) { ctx.strokeStyle = "white"; ctx.lineWidth = 10; ctx.beginPath(); ctx.arc(40, 0, 50, -0.8, 0.8); ctx.stroke(); }
+    ctx.restore();
+}
+
+function update() {
+    roomFrame++; let ms = player.speed;
+    if (input.left) { player.vx = -ms; player.facing = -1; }
+    else if (input.right) { player.vx = ms; player.facing = 1; }
+    else player.vx *= 0.8;
+    if (input.up) player.y -= 4; if (input.down) player.y += 4;
+    player.vy += 0.8; player.y += player.vy; player.x += player.vx;
+    player.scale = (room === 0) ? 0.6 + (player.x/V_WIDTH)*1.4 : 1;
+    if (room === 3) { player.history.push({x:player.x,y:player.y,scale:player.scale,facing:player.facing,anim:player.anim}); if(player.history.length>10) player.history.shift(); }
+    else player.history = [];
+    if (player.y > 350) { player.y = 350; player.vy = 0; player.grounded = true; }
+    if (player.x > V_WIDTH) { player.x = 30; room = (room + 1) % 10; document.getElementById('ui-text').innerText = roomTitles[room]; }
+    if (player.x < 0) player.x = 0;
+}
+
+function drawBG() {
+    ctx.fillStyle = "#111"; ctx.fillRect(0,0,V_WIDTH,V_HEIGHT);
+    ctx.strokeStyle = "#333";
+    if(room===0){ // Ames
+        ctx.fillStyle="#222"; ctx.beginPath(); ctx.moveTo(0,40); ctx.lineTo(V_WIDTH,140); ctx.lineTo(V_WIDTH,450); ctx.lineTo(0,400); ctx.fill();
+    } else if(room===1){ // Kundt
+        for(let i=0; i<V_WIDTH; i+=15){ ctx.strokeRect(i,0,1,450); }
+    } else if(room===2){ // Spiral
+        let o = (Date.now()/20)%60; for(let i=-60; i<V_HEIGHT; i+=60){ ctx.fillStyle="#22f"; ctx.fillRect(0,i+o,V_WIDTH,20); ctx.fillStyle="#f22"; ctx.fillRect(0,i+o+30,V_WIDTH,20); }
+    } else if(room===3){ // Flash
+        ctx.fillStyle = (Date.now()%200<100) ? "#000" : "#111"; ctx.fillRect(0,0,V_WIDTH,V_HEIGHT);
+    } else if(room===4){ // Poggendorff
+        ctx.strokeStyle="#555"; ctx.lineWidth=30; ctx.beginPath(); ctx.moveTo(100,450); ctx.lineTo(700,0); ctx.stroke(); ctx.fillStyle="#000"; ctx.fillRect(300,0,200,450);
+    } else if(room===5){ // Hermann
+        ctx.fillStyle="white"; for(let i=0;i<10;i++){ ctx.fillRect(0,i*50,V_WIDTH,8); ctx.fillRect(i*80,0,8,V_HEIGHT); }
+    } else if(room===6){ // Shepard
+        ctx.fillStyle="#444"; ctx.fillRect(200,200,80,180); ctx.fillRect(450,200,180,80);
+    } else if(room===7){ // Checker
+        for(let y=0;y<5;y++)for(let x=0;x<10;x++){ ctx.fillStyle=(x+y)%2===0?"#222":"#444"; ctx.fillRect(x*80,y*90,80,90); }
+    } else if(room===8){ // Jastrow
+        ctx.fillStyle="#8b4513"; ctx.beginPath(); ctx.arc(300,320,50,0,3.14,true); ctx.fill(); ctx.beginPath(); ctx.arc(300,380,50,0,3.14,true); ctx.fill();
+    } else if(room===9){ // Delboeuf
+        ctx.strokeStyle="#555"; ctx.beginPath(); ctx.arc(150,300,40,0,7); ctx.stroke(); ctx.beginPath(); ctx.arc(150,300,80,0,7); ctx.stroke();
+        ctx.beginPath(); ctx.arc(600,300,40,0,7); ctx.stroke(); ctx.beginPath(); ctx.arc(600,300,50,0,7); ctx.stroke();
+    }
+}
+
+function draw() {
+    ctx.save(); ctx.scale(scale, scale); drawBG();
+    if(room===3) player.history.forEach(h => drawGinger(h, true));
+    drawGinger(player); ctx.restore();
+    requestAnimationFrame(draw); update();
+}
+draw();
+</script>
+</body>
+</html>
